@@ -1,0 +1,148 @@
+# TextTranslator
+
+English | [Deutsch](README.de.md)
+
+TextTranslator translates the content of string variables into several languages
+whenever it changes. The translation is made by Claude from Anthropic or by
+DeepL. Texts translated before are taken from an archive at no cost.
+
+## Contents
+
+1. [Requirements](#1-requirements)
+2. [Setup](#2-setup)
+3. [Configuration](#3-configuration)
+4. [Translation variables](#4-translation-variables)
+5. [Context](#5-context)
+6. [Archive](#6-archive)
+7. [Operation and errors](#7-operation-and-errors)
+8. [Script functions](#8-script-functions)
+9. [Privacy and costs](#9-privacy-and-costs)
+10. [Changes](#10-changes)
+
+## 1. Requirements
+
+- IP-Symcon 8.1 or later
+- An API key from Anthropic (Claude) or DeepL
+
+## 2. Setup
+
+1. Create an instance of "TextTranslator".
+2. Select the service and enter its API key.
+3. Define the languages and the source language.
+4. Add the string variables to translate to the list and apply.
+
+The existing texts are translated at once.
+
+## 3. Configuration
+
+| Setting | Meaning |
+|---|---|
+| Translation service | Claude or DeepL |
+| Claude: Model | Opus 5.6 (best quality), Sonnet 5.6 or Haiku 5.5 (lowest cost) |
+| Claude: Additional instructions | Apply to all texts, e.g. form of address and spelling |
+| DeepL: Form of address | Formal, informal or the DeepL default |
+| Languages | All languages including the source language: code, name and DeepL code. The name may name a variant, e.g. `German (Switzerland)`; it is sent to Claude and becomes the name of the translation variable. The DeepL code is needed where DeepL requires a variant, e.g. `EN-GB`; empty means the code itself. |
+| Source language | Language of the original texts |
+| Variables to translate | String variables only |
+| One variable per language | See [Translation variables](#4-translation-variables) |
+| Delay | Waiting time after the last change, so that several quick changes cause only one request |
+| Maximum number of texts in the archive | Beyond it, the texts not used for the longest time are dropped |
+
+Buttons:
+
+- **Test connection** checks the API key.
+- **Translate now** processes all variables, including unchanged ones.
+- **Archive size** shows the number of texts and the size.
+- **Clear archive** deletes all archived translations.
+- **Clean up** deletes translation variables that no longer match the configuration.
+
+## 4. Translation variables
+
+The translations are stored **below** the translated variable.
+
+- **One variable per language** (default): the ident is the language code. Idents do not allow hyphens, so `pt-BR` becomes `pt_BR`.
+- **One variable with JSON:** the ident is `translated`, the content e.g. `{"fr":"Bonjour","pt-BR":"Bom dia"}`.
+
+```php
+// French translation of variable 12345
+echo GetValue(IPS_GetObjectIDByIdent('fr', 12345));
+```
+
+Name and position of the variables may be changed, the ident may not. The
+module overwrites the content with the next translation.
+
+When a language is removed or the kind of storage is changed, the old variables
+remain until **Clean up** is pressed. Only variables created by this instance are
+deleted. Variables with a link, an event or objects below them are kept. The
+module does not detect their use in scripts.
+
+## 5. Context
+
+The service receives the **info** field of the translated variable as context,
+e.g. "Message of the heating system". Claude also follows instructions in it,
+such as "at most 30 characters". For DeepL the context only helps to understand
+the text.
+
+A changed context takes effect with the next change of the text or with
+**Translate now**.
+
+## 6. Archive
+
+Every translation is stored in a hidden media object below the instance. When the
+same text appears again with the same context, it is translated at once and
+without the service.
+
+- Changing the service, model, form of address or additional instructions does not change archived translations. For that, use **Clear archive** and then **Translate now**.
+- Whatever the number of texts, the archive is limited to about 4 MB.
+- Texts with constantly changing values (e.g. "Outside 21.3 °C") are always new and cause a request every time. It is better to translate only the fixed part and to show the value separately.
+
+## 7. Operation and errors
+
+- The old translation remains until the new one is available, also when the service fails.
+- An empty text empties the translations, too.
+- After temporary errors (no connection, overload) the module tries again after 15 minutes.
+- If the API key is rejected, requests are paused until the configuration is applied.
+- If the archive cannot be read, it is not overwritten. The instance shows an error until the file is restored or the archive is cleared.
+- Changes made while Symcon was not running are caught up at the start.
+
+The variable "Last error" is empty when everything went well. The usage (tokens
+or characters) is written to the message log.
+
+## 8. Script functions
+
+All functions return an array with `Status` (0 = OK) and `Message`.
+
+| Function | Result |
+|---|---|
+| `TEXTR_TranslateAll($id)` | Translates all variables now. `Variables` (written), `Requested` (translated by the service) |
+| `TEXTR_TranslateText($id, $Text, $Target, $Context)` | Translates a single text, also using the archive. `$Context` may be empty. `Text` |
+| `TEXTR_TestConnection($id)` | Checks the API key |
+| `TEXTR_GetArchiveInfo($id)` | `Texts`, `Bytes` |
+| `TEXTR_ClearArchive($id)` | Clears the archive |
+| `TEXTR_CleanUp($id)` | Deletes translation variables no longer needed. `Deleted`, `Kept` |
+
+| Status | Meaning |
+|---:|---|
+| 0 | OK |
+| 1 | Invalid configuration |
+| 2 | A translation is already running |
+| 3 | Error of the translation service |
+| 4 | Partly translated, `Message` lists the errors |
+| 5 | Invalid argument |
+| 6 | Archive cannot be read or written |
+
+## 9. Privacy and costs
+
+Texts and context are sent to Anthropic or DeepL. **Do not select variables with
+personal or confidential content.** Retention and use are subject to the terms
+of the selected service.
+
+The costs are borne by the owner of the API key. Claude charges tokens, DeepL
+the characters of the source text per target language.
+
+API keys and archive are stored as plain text in the Symcon installation and in
+its backups.
+
+## 10. Changes
+
+**1.0 Build 1:** Initial release.

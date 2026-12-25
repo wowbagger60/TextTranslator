@@ -1,0 +1,15 @@
+{
+  "id": "{A895CB3A-53D9-476A-B0E4-C76FC0D5AEDC}",
+  "name": "TextTranslator",
+  "type": 3,
+  "vendor": "Cassanis Automation",
+  "url": "https://github.com/wowbagger60/TextTranslator/blob/main/TextTranslator/README.md",
+  "aliases": [
+    "Text Translator",
+    "Textübersetzer"
+  ],
+  "parentRequirements": [],
+  "childRequirements": [],
+  "implemented": [],
+  "prefix": "TEXTR"
+}

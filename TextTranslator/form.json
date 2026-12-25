@@ -1,0 +1,246 @@
+{
+    "elements": [
+        {
+            "type": "Label",
+            "caption": "The texts are sent to the selected translation service. Do not select variables with personal or confidential content."
+        },
+        {
+            "type": "Select",
+            "name": "Provider",
+            "caption": "Translation service",
+            "options": [
+                {
+                    "caption": "Claude (Anthropic)",
+                    "value": "claude"
+                },
+                {
+                    "caption": "DeepL",
+                    "value": "deepl"
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Claude",
+            "items": [
+                {
+                    "type": "PasswordTextBox",
+                    "name": "ClaudeKey",
+                    "caption": "Claude API key",
+                    "width": "400px"
+                },
+                {
+                    "type": "Select",
+                    "name": "Model",
+                    "caption": "Model",
+                    "options": [
+                        {
+                            "caption": "Claude Opus 5.6 (best quality)",
+                            "value": "claude-opus-5-6"
+                        },
+                        {
+                            "caption": "Claude Sonnet 5.6",
+                            "value": "claude-sonnet-5-6"
+                        },
+                        {
+                            "caption": "Claude Haiku 5.5 (lowest cost)",
+                            "value": "claude-haiku-5-5"
+                        }
+                    ]
+                },
+                {
+                    "type": "ValidationTextBox",
+                    "name": "Instructions",
+                    "caption": "Additional instructions for all texts (e.g. form of address, spelling)",
+                    "width": "600px",
+                    "multiline": true
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "DeepL",
+            "items": [
+                {
+                    "type": "PasswordTextBox",
+                    "name": "DeepLKey",
+                    "caption": "DeepL API key (keys of the free plan end with :fx)",
+                    "width": "400px"
+                },
+                {
+                    "type": "Select",
+                    "name": "Formality",
+                    "caption": "Form of address",
+                    "options": [
+                        {
+                            "caption": "DeepL default",
+                            "value": "default"
+                        },
+                        {
+                            "caption": "Formal where possible",
+                            "value": "prefer_more"
+                        },
+                        {
+                            "caption": "Informal where possible",
+                            "value": "prefer_less"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "type": "List",
+            "name": "Languages",
+            "caption": "Languages (including the source language)",
+            "rowCount": 5,
+            "add": true,
+            "delete": true,
+            "columns": [
+                {
+                    "caption": "Code (e.g. fr, pt-BR)",
+                    "name": "Code",
+                    "width": "160px",
+                    "add": "",
+                    "edit": {
+                        "type": "ValidationTextBox"
+                    }
+                },
+                {
+                    "caption": "Name (may name a variant, e.g. German (Switzerland))",
+                    "name": "Name",
+                    "width": "auto",
+                    "add": "",
+                    "edit": {
+                        "type": "ValidationTextBox"
+                    }
+                },
+                {
+                    "caption": "DeepL code (e.g. EN-GB, PT-PT; empty = code)",
+                    "name": "DeepL",
+                    "width": "300px",
+                    "add": "",
+                    "edit": {
+                        "type": "ValidationTextBox"
+                    }
+                }
+            ]
+        },
+        {
+            "type": "Select",
+            "name": "SourceLanguage",
+            "caption": "Source language",
+            "options": []
+        },
+        {
+            "type": "List",
+            "name": "Variables",
+            "caption": "Variables to translate",
+            "rowCount": 8,
+            "add": true,
+            "delete": true,
+            "columns": [
+                {
+                    "caption": "String variable",
+                    "name": "VariableID",
+                    "width": "auto",
+                    "add": 0,
+                    "edit": {
+                        "type": "SelectVariable",
+                        "validVariableTypes": [
+                            3
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "type": "Label",
+            "caption": "The info field of a variable (Edit object) serves as context for the translation."
+        },
+        {
+            "type": "CheckBox",
+            "name": "SeparateVariables",
+            "caption": "One variable per language (otherwise one variable with all translations as JSON)"
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "Delay",
+            "caption": "Delay after the last change",
+            "suffix": "s",
+            "minimum": 1
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "ArchiveLimit",
+            "caption": "Maximum number of texts in the archive",
+            "minimum": 1,
+            "maximum": 20000
+        }
+    ],
+    "actions": [
+        {
+            "type": "RowLayout",
+            "items": [
+                {
+                    "type": "Button",
+                    "caption": "Test connection",
+                    "onClick": "echo TEXTR_TestConnection($id)['Message'];"
+                },
+                {
+                    "type": "Button",
+                    "caption": "Translate now",
+                    "onClick": "$r = TEXTR_TranslateAll($id); echo $r['Message'] !== '' ? $r['Message'] : 'OK';"
+                }
+            ]
+        },
+        {
+            "type": "RowLayout",
+            "items": [
+                {
+                    "type": "Button",
+                    "caption": "Archive size",
+                    "onClick": "echo TEXTR_GetArchiveInfo($id)['Message'];"
+                },
+                {
+                    "type": "Button",
+                    "caption": "Clear archive",
+                    "confirm": "Delete all archived translations? Texts that appear again must then be translated by the service again.",
+                    "onClick": "echo TEXTR_ClearArchive($id)['Message'];"
+                },
+                {
+                    "type": "Button",
+                    "caption": "Clean up",
+                    "confirm": "Delete the translation variables that no longer match the configuration? Scripts that use them will stop working.",
+                    "onClick": "echo TEXTR_CleanUp($id)['Message'];"
+                }
+            ]
+        }
+    ],
+    "status": [
+        {
+            "code": 201,
+            "icon": "error",
+            "caption": "No valid variable selected"
+        },
+        {
+            "code": 202,
+            "icon": "error",
+            "caption": "Invalid languages"
+        },
+        {
+            "code": 203,
+            "icon": "error",
+            "caption": "No API key"
+        },
+        {
+            "code": 204,
+            "icon": "error",
+            "caption": "API key rejected"
+        },
+        {
+            "code": 205,
+            "icon": "error",
+            "caption": "Archive cannot be read"
+        }
+    ]
+}
