@@ -1,7 +1,9 @@
 <?php declare(strict_types=1);
 
+require_once __DIR__ . '/../libs/TextPattern.php';
 require_once __DIR__ . '/../libs/TranslationService.php';
 
+use Cassanis\TextTranslator\TextPattern;
 use Cassanis\TextTranslator\TranslationService;
 
 /**
@@ -14,7 +16,8 @@ use Cassanis\TextTranslator\TranslationService;
  * as context for the translation service.
  *
  * Every translation is kept in an archive (hidden media object below the
- * instance). A text that was translated before is taken from there.
+ * instance). A text that was translated before is taken from there. Numbers are
+ * variable values (see TextPattern), and each line has its own entry.
  *
  * A source variable is due when its text or the set of languages differs from
  * the state of its last translation (attribute "Done"). Requests to the service
@@ -67,6 +70,7 @@ class TextTranslator extends IPSModuleStrict
         $this->RegisterPropertyString('SourceLanguage', 'de');
         $this->RegisterPropertyString('Variables', '[]');
         $this->RegisterPropertyBoolean('SeparateVariables', true);
+        $this->RegisterPropertyBoolean('LineByLine', true);
         $this->RegisterPropertyInteger('Delay', 1);
         $this->RegisterPropertyInteger('ArchiveLimit', 2000);
 
@@ -155,7 +159,7 @@ class TextTranslator extends IPSModuleStrict
                 return false;
             }
             $Touched = false;
-            $Job = $this->Job($Config, $SenderID, $Archive, $Touched);
+            $Job = $this->Resolve($Config, $this->SourceJob($Config, $SenderID), $Archive, $Touched);
             if (count($Job['missing']) > 0) {
                 return false;
             }
@@ -247,30 +251,37 @@ class TextTranslator extends IPSModuleStrict
         if ($Code === '') {
             return $this->Result(self::ST_ARGUMENT, sprintf($this->Translate('Unknown target language %s.'), $Target), ['Text' => '']);
         }
-        if (trim($Text) === '') {
-            return $this->Result(self::ST_OK, '', ['Text' => '']);
-        }
-        $Context = trim($Context);
-        $Key = $this->Key($Config, $Text, $Context);
-        $Archive = $this->WithDataLock(fn(): ?array => $this->ReadArchive());
-        if ($Archive === null) {
+        $Config['targets'] = [$Code];
+        $Job = $this->Job($Config, 0, $Text, $Context);
+        $Job = $this->WithDataLock(function () use ($Config, $Job): ?array {
+            $Archive = $this->ReadArchive();
+            $Touched = false;
+            return $Archive === null ? null : $this->Resolve($Config, $Job, $Archive, $Touched);
+        });
+        if ($Job === null) {
             return $this->Result(self::ST_ARCHIVE, $this->Translate('The archive cannot be read.'), ['Text' => '']);
         }
-        if (isset($Archive[$Key]['t'][$Code])) {
-            return $this->Result(self::ST_OK, '', ['Text' => $Archive[$Key]['t'][$Code]]);
-        }
-        $Answer = $this->Service($Config)->Translate([['text' => $Text, 'target' => $Code, 'context' => $Context]]);
-        if (!isset($Answer['texts'][0])) {
-            return $this->Result(self::ST_SERVICE, $this->Errors($Answer['errors']), ['Text' => '']);
-        }
-        $this->WithDataLock(function () use ($Key, $Text, $Code, $Answer): void {
-            $Archive = $this->ReadArchive();
-            if ($Archive !== null) {
-                $this->Remember($Archive, $Key, $Text, [$Code => $Answer['texts'][0]]);
-                $this->WriteArchive($Archive);
+        if (count($Job['missing']) > 0) {
+            $Items = $this->Items([$Job]);
+            $Answer = $this->Service($Config)->Translate($Items);
+            $Job = $this->WithDataLock(function () use ($Config, $Job, $Items, $Answer): array {
+                $Archive = $this->ReadArchive();
+                $Known = $Archive ?? [];
+                $this->Store($Known, $Items, $Answer['texts']);
+                if ($Archive !== null) {
+                    $this->WriteArchive($Known);
+                }
+                $Touched = false;
+                return $this->Resolve($Config, $Job, $Known, $Touched);
+            });
+            if ($Job === null) {
+                return $this->Result(self::ST_BUSY, $this->Translate('A translation is already running.'), ['Text' => '']);
             }
-        });
-        return $this->Result(self::ST_OK, '', ['Text' => $Answer['texts'][0]]);
+            if (!isset($Job['texts'][$Code])) {
+                return $this->Result(self::ST_SERVICE, $this->Errors($Answer['errors']), ['Text' => '']);
+            }
+        }
+        return $this->Result(self::ST_OK, '', ['Text' => $Job['texts'][$Code]]);
     }
 
     /** Checks the API key of the selected service. Result: Status, Message. */
@@ -398,7 +409,7 @@ class TextTranslator extends IPSModuleStrict
                     if (!$All && !$this->IsDue($Config, $Source)) {
                         continue;
                     }
-                    $Job = $this->Job($Config, $Source, $Archive, $Touched);
+                    $Job = $this->Resolve($Config, $this->SourceJob($Config, $Source), $Archive, $Touched);
                     if (count($Job['missing']) > 0) {
                         $Jobs[] = $Job;
                         continue;
@@ -422,13 +433,7 @@ class TextTranslator extends IPSModuleStrict
             }
 
             // 2. Request the missing translations, each only once.
-            $Items = [];
-            foreach ($Jobs as $Job) {
-                foreach ($Job['missing'] as $Code) {
-                    $Items[$Job['key'] . ' ' . $Code] = ['text' => $Job['text'], 'target' => $Code, 'context' => $Job['context'], 'key' => $Job['key']];
-                }
-            }
-            $Items = array_values($Items);
+            $Items = $this->Items($Jobs);
             $Answer = ['texts' => [], 'errors' => [], 'retry' => false, 'auth' => false, 'usage' => [0, 0]];
             if (count($Items) > 0) {
                 if ($this->ReadAttributeBoolean('AuthFailed') && !$All) {
@@ -447,20 +452,11 @@ class TextTranslator extends IPSModuleStrict
             $Changed = false;
             if (count($Answer['texts']) > 0) {
                 $Stored = $this->WithDataLock(function () use ($Config, $Jobs, $Items, $Answer, &$Errors, &$Variables, &$Changed): bool {
-                    $New = [];
-                    foreach ($Answer['texts'] as $Index => $Text) {
-                        $New[$Items[$Index]['key']][$Items[$Index]['target']] = $Text;
-                    }
                     $Archive = $this->ReadArchive();
-                    $Stored = false;
-                    if ($Archive !== null) {
-                        foreach ($Jobs as $Job) {
-                            if (isset($New[$Job['key']])) {
-                                $this->Remember($Archive, $Job['key'], $Job['text'], $New[$Job['key']]);
-                            }
-                        }
-                        $Stored = $this->WriteArchive($Archive);
-                    }
+                    $Known = $Archive ?? [];
+                    $this->Store($Known, $Items, $Answer['texts']);
+                    $Stored = $Archive !== null && $this->WriteArchive($Known);
+                    $Touched = false;
                     foreach ($Jobs as $Job) {
                         if (!IPS_VariableExists($Job['source'])) {
                             continue;
@@ -470,12 +466,10 @@ class TextTranslator extends IPSModuleStrict
                             $Changed = true;
                             continue;
                         }
-                        $Texts = $Job['texts'] + ($New[$Job['key']] ?? []);
-                        if (count($Texts) === 0) {
+                        $Job = $this->Resolve($Config, $Job, $Known, $Touched);
+                        if (count($Job['texts']) === 0) {
                             continue;
                         }
-                        $Job['texts'] = $Texts;
-                        $Job['missing'] = array_values(array_diff($Job['missing'], array_keys($Texts)));
                         $Error = $this->Finish($Config, $Job);
                         $Error === '' ? $Variables++ : $Errors[] = $Error;
                     }
@@ -516,39 +510,112 @@ class TextTranslator extends IPSModuleStrict
         }
     }
 
-    /**
-     * What is to do for a source variable: texts (language => translation) known
-     * so far and the languages still missing. An empty text needs no service.
-     */
-    private function Job(array $Config, int $Source, array &$Archive, bool &$Touched): array
+    private function SourceJob(array $Config, int $Source): array
     {
-        $Text = (string)GetValue($Source);
-        $Job = ['source' => $Source, 'text' => $Text, 'context' => '', 'key' => '', 'texts' => [], 'missing' => []];
-        if (trim($Text) === '') {
-            $Job['texts'] = array_fill_keys($Config['targets'], '');
-            return $Job;
+        return $this->Job($Config, $Source, (string)GetValue($Source), (string)IPS_GetObject($Source)['ObjectInfo']);
+    }
+
+    /**
+     * A text divided into the parts to translate: single lines or the whole text.
+     * Surrounding white space and parts without letters are taken over unchanged.
+     */
+    private function Job(array $Config, int $Source, string $Text, string $Context): array
+    {
+        $Context = trim($Context);
+        $Parts = [];
+        foreach ($Config['lines'] ? (array)preg_split('/(?<=\n)|(?<=\r)(?!\n)/', $Text) : [$Text] as $Line) {
+            $Core = trim((string)$Line);
+            if ($Core === '' || preg_match('/\p{L}/u', $Core) === 0) {
+                $Parts[] = ['before' => (string)$Line, 'text' => '', 'after' => ''];
+                continue;
+            }
+            [$Before, $After] = explode($Core, (string)$Line, 2);
+            $Pattern = new TextPattern($Core);
+            $Parts[] = [
+                'before' => $Before, 'text' => $Core, 'after' => $After, 'context' => $Context, 'pattern' => $Pattern,
+                'key' => $this->Key($Config, $Core, $Context),
+                'patternkey' => count($Pattern->Values) > 0 ? $this->Key($Config, $Pattern->Pattern, $Context, true) : ''
+            ];
         }
-        $Job['context'] = trim((string)IPS_GetObject($Source)['ObjectInfo']);
-        $Job['key'] = $this->Key($Config, $Text, $Job['context']);
-        $Known = $Archive[$Job['key']]['t'] ?? [];
+        return ['source' => $Source, 'text' => $Text, 'parts' => $Parts, 'texts' => [], 'missing' => []];
+    }
+
+    /**
+     * Looks up all parts in the archive. Result: the job with texts (language =>
+     * complete translation) and missing (language => parts to request).
+     */
+    private function Resolve(array $Config, array $Job, array &$Archive, bool &$Touched): array
+    {
+        $Job['texts'] = [];
+        $Job['missing'] = [];
+        $Used = [];
         foreach ($Config['targets'] as $Code) {
-            if (isset($Known[$Code])) {
-                $Job['texts'][$Code] = $Known[$Code];
-            } else {
-                $Job['missing'][] = $Code;
+            $Text = '';
+            foreach ($Job['parts'] as $Index => $Part) {
+                $Translation = '';
+                if ($Part['text'] !== '') {
+                    // A translation of exactly this text takes precedence over the pattern.
+                    if (isset($Archive[$Part['key']]['t'][$Code])) {
+                        $Used[$Part['key']] = true;
+                        $Translation = $Archive[$Part['key']]['t'][$Code];
+                    } elseif (isset($Archive[$Part['patternkey']]['t'][$Code])) {
+                        $Used[$Part['patternkey']] = true;
+                        $Translation = $Part['pattern']->Fill($Archive[$Part['patternkey']]['t'][$Code]);
+                    } else {
+                        $Job['missing'][$Code][] = $Index;
+                    }
+                }
+                $Text .= $Part['before'] . $Translation . $Part['after'];
+            }
+            if (!isset($Job['missing'][$Code])) {
+                $Job['texts'][$Code] = trim($Text) === '' ? '' : $Text;
             }
         }
         // The day of the last use is enough to tell old texts from current ones and saves write accesses.
-        if (count($Known) > 0 && $Archive[$Job['key']]['u'] !== date('Y-m-d')) {
-            $this->Remember($Archive, $Job['key'], $Text, []);
-            $Touched = true;
+        foreach (array_keys($Used) as $Key) {
+            if ($Archive[$Key]['u'] !== date('Y-m-d')) {
+                $this->Remember($Archive, $Key, $Archive[$Key]['s'], []);
+                $Touched = true;
+            }
         }
         return $Job;
     }
 
+    /** Requests for the missing parts of all jobs, each only once. */
+    private function Items(array $Jobs): array
+    {
+        $Items = [];
+        foreach ($Jobs as $Job) {
+            foreach ($Job['missing'] as $Code => $Indexes) {
+                foreach ($Indexes as $Index) {
+                    $Part = $Job['parts'][$Index];
+                    $Items[$Part['key'] . ' ' . $Code] = [
+                        'text' => $Part['pattern']->Marked, 'marked' => $Part['patternkey'] !== '',
+                        'target' => (string)$Code, 'context' => $Part['context'], 'part' => $Part
+                    ];
+                }
+            }
+        }
+        return array_values($Items);
+    }
+
+    /** Adds the answers of the service to the archive: as pattern if possible, otherwise for exactly this text. */
+    private function Store(array &$Archive, array $Items, array $Texts): void
+    {
+        foreach ($Texts as $Index => $Text) {
+            $Part = $Items[$Index]['part'];
+            [$Plain, $Template] = $Part['pattern']->Learn(trim($Text));
+            if ($Template !== null) {
+                $this->Remember($Archive, $Part['patternkey'], $Part['pattern']->Pattern, [$Items[$Index]['target'] => $Template]);
+            } else {
+                $this->Remember($Archive, $Part['key'], $Part['text'], [$Items[$Index]['target'] => $Plain]);
+            }
+        }
+    }
+
     private function Fingerprint(array $Config, string $Text): string
     {
-        return hash('sha256', implode("\0", [$Config['source'], implode(',', $Config['targets']), $Config['separate'] ? '1' : '0', $Text]));
+        return hash('sha256', implode("\0", [$Config['source'], implode(',', $Config['targets']), $Config['separate'] ? '1' : '0', $Config['lines'] ? '1' : '0', $Text]));
     }
 
     private function IsDue(array $Config, int $Source): bool
@@ -659,13 +726,13 @@ class TextTranslator extends IPSModuleStrict
     }
 
     // ---------------------------------------------------------------------
-    // Archive: {key: {s: source text, u: day of last use, t: {language: translation}}}, oldest use first
+    // Archive: {key: {s: source text or pattern, u: day of last use, t: {language: translation or template}}}, oldest use first
     // ---------------------------------------------------------------------
 
     /** The same text with another context may need another translation. */
-    private function Key(array $Config, string $Text, string $Context): string
+    private function Key(array $Config, string $Text, string $Context, bool $Pattern = false): string
     {
-        return hash('sha256', implode("\0", [$Config['source'], $Context, $Text]));
+        return hash('sha256', implode("\0", [$Config['source'], $Context, $Text, ...($Pattern ? ['pattern'] : [])]));
     }
 
     private function Remember(array &$Archive, string $Key, string $Text, array $Translations): void
@@ -772,7 +839,8 @@ class TextTranslator extends IPSModuleStrict
         $Config = [
             'provider' => $this->Provider(), 'languages' => $Languages, 'source' => $Source, 'sources' => [],
             'targets' => array_values(array_diff(array_keys($Languages), [$Source])),
-            'separate' => $this->ReadPropertyBoolean('SeparateVariables')
+            'separate' => $this->ReadPropertyBoolean('SeparateVariables'),
+            'lines' => $this->ReadPropertyBoolean('LineByLine')
         ];
 
         $Warnings = [];

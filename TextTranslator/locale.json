@@ -22,6 +22,7 @@
             "String variable": "String-Variable",
             "The info field of a variable (Edit object) serves as context for the translation.": "Das Info-Feld einer Variable (Objekt bearbeiten) dient als Kontext für die Übersetzung.",
             "One variable per language (otherwise one variable with all translations as JSON)": "Eine Variable pro Sprache (sonst eine Variable mit allen Übersetzungen als JSON)",
+            "Translate each line separately (lists of messages; otherwise the text as a whole)": "Jede Zeile einzeln übersetzen (Listen von Meldungen; sonst der Text als Ganzes)",
             "Delay after the last change": "Verzögerung nach der letzten Änderung",
             "Maximum number of texts in the archive": "Maximale Anzahl Texte im Archiv",
             "Test connection": "Verbindung testen",

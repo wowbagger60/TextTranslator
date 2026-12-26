@@ -45,6 +45,7 @@ Die vorhandenen Texte werden sofort übersetzt.
 | Quellsprache | Sprache der Originaltexte |
 | Zu übersetzende Variablen | Nur String-Variablen |
 | Eine Variable pro Sprache | Siehe [Übersetzungsvariablen](#4-übersetzungsvariablen) |
+| Jede Zeile einzeln übersetzen | Standard. Jede Zeile hat ihren eigenen Archiveintrag, siehe [Archiv](#6-archiv). Ausschalten, wenn Sätze über mehrere Zeilen laufen. |
 | Verzögerung | Wartezeit nach der letzten Änderung. Mehrere rasche Änderungen ergeben so nur eine Anfrage. |
 | Maximale Anzahl Texte im Archiv | Darüber fallen die am längsten unbenutzten Texte weg |
 
@@ -94,7 +95,30 @@ und ohne Dienst übersetzt.
 
 - Ein Wechsel des Dienstes, des Modells, der Anrede oder der zusätzlichen Anweisungen ändert archivierte Übersetzungen nicht. Dafür **Archiv leeren** und dann **Jetzt übersetzen**.
 - Unabhängig von der Anzahl Texte ist das Archiv auf rund 4 MB begrenzt.
-- Texte mit laufend wechselnden Werten (z. B. «Aussen 21.3 °C») sind immer neu, verursachen also jedes Mal eine Anfrage. Besser nur den festen Teil übersetzen lassen und den Wert separat anzeigen.
+
+### Zahlen
+
+Zahlen, Uhrzeiten und Daten gelten als variable Werte. Nach der Übersetzung von
+«Regen ab 15:00 Uhr bei 28 °C» braucht «Regen ab 9:30 Uhr bei 17 °C» keinen
+Dienst mehr: Das Modul setzt die neuen Werte selbst ein.
+
+- 0 und 1 gehören zum Text, weil sich andere Wörter danach richten («1 degré», «2 degrés»). Sie ergeben einen eigenen Eintrag.
+- Ganze Zahlen und Dezimalzahlen (28 und 27,5) ergeben ebenfalls getrennte Einträge.
+- Zahlen in Namen (PM10, 3D) sowie Texte mit `<`, z. B. HTML, bleiben unverändert.
+- Formt der Dienst einen Wert um (15:00 zu «3 PM»), gilt die Übersetzung nur für genau diesen Text.
+- Für Sprachen mit mehreren Mehrzahlformen, z. B. Polnisch oder Russisch, ist das Verfahren nicht geeignet.
+
+### Zeilen
+
+Bei Texten mit mehreren Meldungen kommt jede auf eine eigene Zeile (`PHP_EOL`).
+Dann geht nur eine neue Meldung an den Dienst, egal in welcher Reihenfolge und
+Kombination die übrigen erscheinen:
+
+```php
+SetValue(12345, implode(PHP_EOL, $Warnungen));
+```
+
+Zeilenumbrüche und Einrückungen bleiben erhalten. JSON ist als Quelltext nicht geeignet.
 
 ## 7. Ablauf und Fehler
 
@@ -144,5 +168,7 @@ API-Schlüssel und Archiv stehen im Klartext in der Symcon-Installation und in
 deren Backups.
 
 ## 10. Änderungen
+
+**1.0 Build 2:** Zahlen als variable Werte, Übersetzung Zeile für Zeile.
 
 **1.0 Build 1:** Erstveröffentlichung.

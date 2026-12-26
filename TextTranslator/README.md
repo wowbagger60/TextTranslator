@@ -45,6 +45,7 @@ The existing texts are translated at once.
 | Source language | Language of the original texts |
 | Variables to translate | String variables only |
 | One variable per language | See [Translation variables](#4-translation-variables) |
+| Translate each line separately | Default. Each line has its own archive entry, see [Archive](#6-archive). Switch it off if sentences run over several lines. |
 | Delay | Waiting time after the last change, so that several quick changes cause only one request |
 | Maximum number of texts in the archive | Beyond it, the texts not used for the longest time are dropped |
 
@@ -94,7 +95,30 @@ without the service.
 
 - Changing the service, model, form of address or additional instructions does not change archived translations. For that, use **Clear archive** and then **Translate now**.
 - Whatever the number of texts, the archive is limited to about 4 MB.
-- Texts with constantly changing values (e.g. "Outside 21.3 °C") are always new and cause a request every time. It is better to translate only the fixed part and to show the value separately.
+
+### Numbers
+
+Numbers, times and dates are variable values. Once "Rain from 15:00 at 28 °C" has
+been translated, "Rain from 9:30 at 17 °C" no longer needs the service: the
+module inserts the new values itself.
+
+- 0 and 1 are part of the text because other words depend on them ("1 degree", "2 degrees"). They result in an entry of their own.
+- Integers and decimals (28 and 27.5) result in separate entries, too.
+- Numbers in names (PM10, 3D) and texts with `<`, e.g. HTML, remain unchanged.
+- If the service converts a value (15:00 to "3 PM"), the translation is only used for exactly this text.
+- The method is not suitable for languages with several plural forms, e.g. Polish or Russian.
+
+### Lines
+
+In texts with several messages, put each one on its own line (`PHP_EOL`). Then
+only a new message is sent to the service, whatever the order and combination of
+the others:
+
+```php
+SetValue(12345, implode(PHP_EOL, $Warnings));
+```
+
+Line breaks and indentation are kept. JSON is not suitable as source text.
 
 ## 7. Operation and errors
 
@@ -144,5 +168,7 @@ API keys and archive are stored as plain text in the Symcon installation and in
 its backups.
 
 ## 10. Changes
+
+**1.0 Build 2:** Numbers as variable values, translation line by line.
 
 **1.0 Build 1:** Initial release.

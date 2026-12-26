@@ -98,6 +98,7 @@ class IPSModuleStrict {
     }
 }
 require __DIR__ . '/../TextTranslator/module.php';
+use Cassanis\TextTranslator\TextPattern;
 use Cassanis\TextTranslator\TranslationService;
 
 $modules = []; $calls = []; $handler = null; $checks = 0; $failed = 0;
@@ -176,7 +177,7 @@ same(0, $m->TranslateAll()['Status'], 'translate now'); same(2, count($calls), '
 
 // --- JSON mode, languages with variant
 $langs = json_encode([['Code' => 'de', 'Name' => 'German', 'DeepL' => ''], ['Code' => 'pt-BR', 'Name' => 'Portuguese (Brazil)', 'DeepL' => ''], ['Code' => 'fr', 'Name' => 'French', 'DeepL' => '']]);
-[$m, $a] = setup(["Größe\n\"x\""], ['SeparateVariables' => false, 'Languages' => $langs]); run($m);
+[$m, $a] = setup(["Größe\n\"x\""], ['SeparateVariables' => false, 'LineByLine' => false, 'Languages' => $langs]); run($m);
 same(['pt-BR' => "[Portuguese (Brazil)] Größe\n\"x\"", 'fr' => "[French] Größe\n\"x\""], json_decode(child($a, 'translated'), true), 'JSON'); check(str_contains(child($a, 'translated'), 'Größe'), 'readable JSON');
 $m->properties['SeparateVariables'] = true; $m->ApplyChanges(); run($m); same("[Portuguese (Brazil)] Größe\n\"x\"", child($a, 'pt_BR'), 'ident with underscore'); same(1, count($calls), 'mode change uses the archive');
 check(child($a, 'translated') !== null, 'old variable is not deleted automatically');
@@ -237,6 +238,47 @@ IPS_DeleteVariable($a); $m->timers['Run'] = 1; run($m); check(true, 'deleted sou
 [$m, $a] = setup(['x']); same('[French] Tag', $m->TranslateText('Tag', 'FR', '')['Text'], 'single text'); $m->TranslateText('Tag', 'fr', ''); same(1, count($calls), 'single text from the archive');
 same(5, $m->TranslateText('Tag', 'it', '')['Status'], 'unknown language'); $handler = fail(500); same(3, $m->TranslateText('Neu', 'fr', '')['Status'], 'service error');
 $handler = static fn() => ['code' => 200, 'json' => [], 'error' => '']; same(0, $m->TestConnection()['Status'], 'test Claude'); $m->properties['Provider'] = 'deepl'; same(0, $m->TestConnection()['Status'], 'test DeepL');
+
+// --- Numbers as variable values: rules
+$P = static fn(string $t): string => (new TextPattern($t))->Pattern;
+same('ab ⟦1:⟧ Uhr um ⟦2⟧ °C.', $P('ab 15:00 Uhr um 28 °C.'), 'time and temperature');
+same('<t1>15:00</t1> Uhr, <n2>-3</n2> °C', (new TextPattern('15:00 Uhr, -3 °C'))->Marked, 'marked text with sign');
+same('⟦1⟧-⟦2⟧ km/h, ⟦3⟧mm', $P('15-17 km/h, 28mm'), 'range and attached unit');
+same('⟦1,⟧ mm / ⟦2,<⟧ mm', $P('2,5 mm / 0,5 mm'), 'decimals, below 2 separately');
+same('⟦1.3⟧ m am ⟦2..⟧', $P('2.500 m am 26.12.2026'), 'thousands and date');
+foreach (['1 Grad', '0 Grad', 'PM10', 'A1.5', 'COVID-19', '3D', '1.5x', '%2', '{2}', '&#39;', '<font size="3">28</font>', '⟦2⟧ 28'] as $t) { same($t, $P($t), "unchanged: $t"); }
+$L = static fn(string $t, string $a): array => (new TextPattern($t))->Learn($a);
+same(['28 °C from 15:00', '⟦2⟧ °C from ⟦1⟧'], $L('ab 15:00 bei 28 °C', '<n2>28</n2> °C from <t1>15:00</t1>'), 'other order');
+same(['2.5 mm', '⟦1.⟧ mm'], $L('2,5 mm', '<n1>2.5</n1> mm'), 'decimal mark'); same('7.3 mm', (new TextPattern('7,3 mm'))->Fill('⟦1.⟧ mm'), 'filled with decimal point');
+same('26.12.2026', (new TextPattern('26.12.2026'))->Fill('⟦1,⟧'), 'dates keep their separators');
+same('15h', $L('15 Uhr', '<n1>15</n1>h')[0], 'unit after the value'); same('⟦1⟧h', $L('15 Uhr', '<n1>15</n1>h')[1], 'unit gives a template');
+foreach (['<t1>3 PM</t1>' => '3 PM', '3 PM' => '3 PM', '<t1>15:00</t1> <t1>15:00</t1>' => '15:00 15:00', '<t1>15:00</t1> (3 PM)' => '15:00 (3 PM)', '<t1>15:00' => '15:00', '<t1>15:00</t1><n2>4</n2>' => '15:004'] as $a => $plain) { same([$plain, null], $L('15:00', $a), "no template: $a"); }
+same(['26th December', null], $L('26. Dezember', '<n1>26</n1>th December'), 'ordinal');
+
+// --- Numbers as variable values: module
+[$m, $a] = setup(['Teilweise bewölkt mit Regen ab 15:00 Uhr bei Temperaturen um 28 °C.']); run($m);
+same('Teilweise bewölkt mit Regen ab <t1>15:00</t1> Uhr bei Temperaturen um <n2>28</n2> °C.', claudeInput($calls[0]['body'])[0]['text'], 'real values are sent marked');
+same('[French] Teilweise bewölkt mit Regen ab 15:00 Uhr bei Temperaturen um 28 °C.', child($a, 'fr'), 'marks removed');
+SetValue($a, 'Teilweise bewölkt mit Regen ab 9:30 Uhr bei Temperaturen um -4 °C.'); same('[French] Teilweise bewölkt mit Regen ab 9:30 Uhr bei Temperaturen um -4 °C.', child($a, 'fr'), 'other values at once');
+same([1, 1], [count($calls), count(archive($m))], 'no request, one entry');
+SetValue($a, 'Teilweise bewölkt mit Regen ab 9:30 Uhr bei Temperaturen um 1 °C.'); same(1000, $m->timers['Run'], '1 needs its own translation');
+[$m, $a] = setup(['um 15:00 Uhr']); $handler = static fn() => claude('{"translations":[{"id":0,"text":"à <t1>15:00</t1>"},{"id":1,"text":"at <t1>3 PM</t1>"}]}'); run($m);
+same(['à 15:00', 'at 3 PM'], [child($a, 'fr'), child($a, 'en')], 'converted value is written'); $handler = 'service'; SetValue($a, 'um 16:00 Uhr'); run($m);
+same('à 16:00', child($a, 'fr'), 'French from the pattern'); same(['English'], array_column(claudeInput($calls[1]['body'])[0]['translations'], 'language'), 'only English is requested again');
+[$m, $a] = setup(['um 15:00 Uhr']); same('[French] um 15:00 Uhr', $m->TranslateText('um 15:00 Uhr', 'fr', '')['Text'], 'single text'); same('[French] um 16:15 Uhr', $m->TranslateText('um 16:15 Uhr', 'fr', '')['Text'], 'single text from the pattern'); same(1, count($calls), 'one request');
+[$m, $a, $b] = setup(['Regen & Wind > 80 km/h ab 15:00', 'Sturm & Regen'], ['Provider' => 'deepl']); run($m);
+$xml = array_values(array_filter($calls, static fn($c) => isset($c['body']['tag_handling']))); same(2, count($xml), 'marked texts are separate requests');
+same(['Regen &amp; Wind &gt; <n1>80</n1> km/h ab <t2>15:00</t2>'], $xml[0]['body']['text'], 'valid XML'); same(['t2'], $xml[0]['body']['ignore_tags'], 'times are protected'); same('v2', $xml[0]['body']['tag_handling_version'], 'fixed version');
+same(['[FR] Regen & Wind > 80 km/h ab 15:00', '[FR] Sturm & Regen'], [child($a, 'fr'), child($b, 'fr')], 'entities decoded, plain text untouched');
+
+// --- Line by line
+[$m, $a] = setup(["Sturm\r\n  Frost\n\n---\nSturm\n"]); run($m);
+same("[French] Sturm\r\n  [French] Frost\n\n---\n[French] Sturm\n", child($a, 'fr'), 'line breaks and indentation stay'); same(2, count(claudeInput($calls[0]['body'])), 'each line once, no request for ---');
+SetValue($a, "Frost\nSturm"); same("[French] Frost\n[French] Sturm", child($a, 'fr'), 'known lines in another order'); same(1, count($calls), 'no request');
+SetValue($a, "Frost\nNebel"); run($m); same(['Nebel'], array_column(claudeInput($calls[1]['body']), 'text'), 'only the new line is requested');
+$handler = static fn() => claude('{"translations":[{"id":0,"text":"Neige"}]}'); SetValue($a, "Schnee\nHagel"); run($m); same("[French] Frost\n[French] Nebel", child($a, 'fr'), 'no half translated text');
+$handler = 'service'; run($m); $m->ApplyChanges(); run($m); same("Neige\n[French] Hagel", child($a, 'fr'), 'completed, first line from the archive');
+$m->properties['LineByLine'] = false; $m->ApplyChanges(); run($m); same("[French] Schnee\nHagel", child($a, 'fr'), 'as a whole');
 
 // --- Packets
 $texts = array_map(static fn($i) => "Text $i", range(1, 45)); [$m] = setup($texts); run($m); same(3, count($calls), '90 translations in packets of 40'); same('[French] Text 45', child(array_key_last(array_filter($O, static fn($o) => $o['value'] === 'Text 45')), 'fr'), 'last one');

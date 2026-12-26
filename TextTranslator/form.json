@@ -163,6 +163,11 @@
             "caption": "One variable per language (otherwise one variable with all translations as JSON)"
         },
         {
+            "type": "CheckBox",
+            "name": "LineByLine",
+            "caption": "Translate each line separately (lists of messages; otherwise the text as a whole)"
+        },
+        {
             "type": "NumberSpinner",
             "name": "Delay",
             "caption": "Delay after the last change",
