@@ -856,8 +856,8 @@ class TextTranslator extends IPSModuleStrict
                 $Config['sources'][] = $ID;
             }
         }
-        if ($NeedVariables && count($Config['sources']) === 0) {
-            $Warnings[] = $this->Translate('Please select at least one string variable.');
+        // An empty list is valid: the instance then only serves the script functions.
+        if ($NeedVariables && count($IDs) > 0 && count($Config['sources']) === 0) {
             return [null, self::STATUS_VARIABLES, implode(' ', $Warnings)];
         }
         if ($this->ServiceKey() === '') {

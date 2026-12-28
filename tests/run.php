@@ -225,7 +225,11 @@ IPS_DeleteMedia($id, true); SetValue($a, 'T10'); run($m); same('[French] T10', c
 check($m->GetArchiveInfo()['Bytes'] <= 4000000 && $m->GetArchiveInfo()['Texts'] >= 1, 'size limit');
 
 // --- Configuration
-[$m] = setup([]); same(201, $m->status, 'no variable'); [$m] = setup(['x'], ['ClaudeKey' => '']); same(203, $m->status, 'no key');
+[$m] = setup([]); same(IS_ACTIVE, $m->status, 'empty list is valid'); run($m); same([0, 0], [count($calls), $m->TranslateAll()['Status']], 'nothing to do'); check(!str_contains($m->GetConfigurationForm(), '⚠') && $m->values['LastError'] === '', 'no warning');
+same('[French] Tag', $m->TranslateText('Tag', 'fr', '')['Text'], 'script function without variables'); $m->TranslateText('Tag', 'fr', ''); same([1, 1], [count($calls), count(archive($m))], 'uses the archive');
+[$m] = setup([], ['Variables' => '[{"VariableID":77}]']); same(201, $m->status, 'only invalid variables'); same('[French] Tag', $m->TranslateText('Tag', 'fr', '')['Text'], 'script function still works');
+[$m, $a] = setup(['x']); run($m); $m->properties['Variables'] = '[]'; $m->ApplyChanges(); same([IS_ACTIVE, []], [$m->status, array_filter(array_keys($m->messages))], 'last variable removed'); same(2, $m->CleanUp()['Deleted'], 'its translations can be cleaned up');
+[$m] = setup(['x'], ['ClaudeKey' => '']); same(203, $m->status, 'no key');
 foreach (['[]', '[{"Code":"de"}]', '[{"Code":"de"},{"Code":"de"},{"Code":"fr"}]', '[{"Code":"de"},{"Code":"f r"}]', '[{"Code":"en"},{"Code":"fr"}]'] as $bad) { [$m] = setup(['x'], ['Languages' => $bad]); same(202, $m->status, "languages $bad"); }
 [$m, $a] = setup(['x']); $int = obj('var', 0, '', 5, 1); run($m); $fr = IPS_GetObjectIDByIdent('fr', $a);
 $m->properties['Variables'] = json_encode([['VariableID' => $a], ['VariableID' => $int], ['VariableID' => 77], ['VariableID' => $fr]]); $m->ApplyChanges();

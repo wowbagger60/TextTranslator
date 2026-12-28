@@ -134,7 +134,7 @@
         {
             "type": "List",
             "name": "Variables",
-            "caption": "Variables to translate",
+            "caption": "Variables to translate (optional, script functions work without them)",
             "rowCount": 8,
             "add": true,
             "delete": true,

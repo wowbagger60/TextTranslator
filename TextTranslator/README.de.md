@@ -29,7 +29,7 @@ Bereits übersetzte Texte kommen aus einem Archiv und kosten nichts mehr.
 1. Instanz «TextTranslator» anlegen.
 2. Dienst wählen und API-Schlüssel eintragen.
 3. Sprachen und Quellsprache festlegen.
-4. Die zu übersetzenden String-Variablen in die Liste aufnehmen und übernehmen.
+4. Die zu übersetzenden String-Variablen in die Liste aufnehmen und übernehmen. Ohne Variablen dient die Instanz nur den [Scriptfunktionen](#8-scriptfunktionen).
 
 Die vorhandenen Texte werden sofort übersetzt.
 
@@ -43,7 +43,7 @@ Die vorhandenen Texte werden sofort übersetzt.
 | DeepL: Anrede | Förmlich, vertraut oder Standard von DeepL |
 | Sprachen | Alle Sprachen einschliesslich der Quellsprache: Code, Name und DeepL-Code. Der Name darf eine Variante nennen, z. B. `German (Switzerland)`; er geht an Claude und wird zum Namen der Übersetzungsvariable. Der DeepL-Code ist nötig, wo DeepL eine Variante verlangt, z. B. `EN-GB`; leer heisst der Code selbst. |
 | Quellsprache | Sprache der Originaltexte |
-| Zu übersetzende Variablen | Nur String-Variablen |
+| Zu übersetzende Variablen | Nur String-Variablen. Die Liste darf leer sein. |
 | Eine Variable pro Sprache | Siehe [Übersetzungsvariablen](#4-übersetzungsvariablen) |
 | Jede Zeile einzeln übersetzen | Standard. Jede Zeile hat ihren eigenen Archiveintrag, siehe [Archiv](#6-archiv). Ausschalten, wenn Sätze über mehrere Zeilen laufen. |
 | Verzögerung | Wartezeit nach der letzten Änderung. Mehrere rasche Änderungen ergeben so nur eine Anfrage. |
@@ -168,6 +168,8 @@ API-Schlüssel und Archiv stehen im Klartext in der Symcon-Installation und in
 deren Backups.
 
 ## 10. Änderungen
+
+**1.0 Build 3:** Die Liste der Variablen darf leer sein.
 
 **1.0 Build 2:** Zahlen als variable Werte, Übersetzung Zeile für Zeile.
 

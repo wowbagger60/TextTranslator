@@ -29,7 +29,7 @@ DeepL. Texts translated before are taken from an archive at no cost.
 1. Create an instance of "TextTranslator".
 2. Select the service and enter its API key.
 3. Define the languages and the source language.
-4. Add the string variables to translate to the list and apply.
+4. Add the string variables to translate to the list and apply. Without variables, the instance only serves the [script functions](#8-script-functions).
 
 The existing texts are translated at once.
 
@@ -43,7 +43,7 @@ The existing texts are translated at once.
 | DeepL: Form of address | Formal, informal or the DeepL default |
 | Languages | All languages including the source language: code, name and DeepL code. The name may name a variant, e.g. `German (Switzerland)`; it is sent to Claude and becomes the name of the translation variable. The DeepL code is needed where DeepL requires a variant, e.g. `EN-GB`; empty means the code itself. |
 | Source language | Language of the original texts |
-| Variables to translate | String variables only |
+| Variables to translate | String variables only. The list may be empty. |
 | One variable per language | See [Translation variables](#4-translation-variables) |
 | Translate each line separately | Default. Each line has its own archive entry, see [Archive](#6-archive). Switch it off if sentences run over several lines. |
 | Delay | Waiting time after the last change, so that several quick changes cause only one request |
@@ -168,6 +168,8 @@ API keys and archive are stored as plain text in the Symcon installation and in
 its backups.
 
 ## 10. Changes
+
+**1.0 Build 3:** The list of variables may be empty.
 
 **1.0 Build 2:** Numbers as variable values, translation line by line.
 
