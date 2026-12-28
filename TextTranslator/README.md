@@ -130,7 +130,8 @@ Line breaks and indentation are kept. JSON is not suitable as source text.
 - Changes made while Symcon was not running are caught up at the start.
 
 The variable "Last error" is empty when everything went well. The usage (tokens
-or characters) is written to the message log.
+or characters) is written to the message log. Both include requests of the script
+functions; hits in the archive do not appear there.
 
 ## 8. Script functions
 
@@ -140,10 +141,20 @@ All functions return an array with `Status` (0 = OK) and `Message`.
 |---|---|
 | `TEXTR_TranslateAll($id)` | Translates all variables now. `Variables` (written), `Requested` (translated by the service) |
 | `TEXTR_TranslateText($id, $Text, $Target, $Context)` | Translates a single text, also using the archive. `$Context` may be empty. `Text` |
+| `TEXTR_TranslateTextAll($id, $Text, $Context)` | Translates a text into all languages, with Claude in a single request. `Texts` (language code => translation) |
 | `TEXTR_TestConnection($id)` | Checks the API key |
 | `TEXTR_GetArchiveInfo($id)` | `Texts`, `Bytes` |
 | `TEXTR_ClearArchive($id)` | Clears the archive |
 | `TEXTR_CleanUp($id)` | Deletes translation variables no longer needed. `Deleted`, `Kept` |
+
+```php
+$r = TEXTR_TranslateTextAll(12345, 'Rain from 15:00', 'Weather forecast');
+echo $r['Texts']['fr'] ?? $r['Message'];
+```
+
+If the service could translate only some of the languages, the status is 4 and
+the others are missing in `Texts`. The module does not retry by itself for these
+functions.
 
 | Status | Meaning |
 |---:|---|
@@ -168,6 +179,8 @@ API keys and archive are stored as plain text in the Symcon installation and in
 its backups.
 
 ## 10. Changes
+
+**1.0 Build 4:** New function `TEXTR_TranslateTextAll`. Requests of the script functions appear in the message log and the status variables.
 
 **1.0 Build 3:** The list of variables may be empty.
 

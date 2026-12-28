@@ -130,7 +130,8 @@ Zeilenumbrüche und Einrückungen bleiben erhalten. JSON ist als Quelltext nicht
 - Änderungen, während Symcon nicht lief, werden beim Start nachgeholt.
 
 Die Variable «Letzter Fehler» ist leer, wenn alles gut ging. Der Verbrauch
-(Tokens oder Zeichen) steht im Meldungsprotokoll.
+(Tokens oder Zeichen) steht im Meldungsprotokoll. Beides gilt auch für Anfragen
+der Scriptfunktionen; Treffer im Archiv erscheinen dort nicht.
 
 ## 8. Scriptfunktionen
 
@@ -140,10 +141,20 @@ Alle Funktionen liefern ein Array mit `Status` (0 = OK) und `Message`.
 |---|---|
 | `TEXTR_TranslateAll($id)` | Übersetzt alle Variablen sofort. `Variables` (geschrieben), `Requested` (vom Dienst übersetzt) |
 | `TEXTR_TranslateText($id, $Text, $Target, $Context)` | Übersetzt einen einzelnen Text, ebenfalls mit Archiv. `$Context` darf leer sein. `Text` |
+| `TEXTR_TranslateTextAll($id, $Text, $Context)` | Übersetzt einen Text in alle Sprachen, mit Claude in einer einzigen Anfrage. `Texts` (Sprachcode => Übersetzung) |
 | `TEXTR_TestConnection($id)` | Prüft den API-Schlüssel |
 | `TEXTR_GetArchiveInfo($id)` | `Texts`, `Bytes` |
 | `TEXTR_ClearArchive($id)` | Leert das Archiv |
 | `TEXTR_CleanUp($id)` | Löscht nicht mehr benötigte Übersetzungsvariablen. `Deleted`, `Kept` |
+
+```php
+$r = TEXTR_TranslateTextAll(12345, 'Regen ab 15:00 Uhr', 'Wetterprognose');
+echo $r['Texts']['fr'] ?? $r['Message'];
+```
+
+Konnte der Dienst nur einen Teil der Sprachen übersetzen, ist der Status 4, und
+die übrigen fehlen in `Texts`. Einen neuen Versuch macht das Modul bei diesen
+Funktionen nicht selbst.
 
 | Status | Bedeutung |
 |---:|---|
@@ -168,6 +179,8 @@ API-Schlüssel und Archiv stehen im Klartext in der Symcon-Installation und in
 deren Backups.
 
 ## 10. Änderungen
+
+**1.0 Build 4:** Neue Funktion `TEXTR_TranslateTextAll`. Anfragen der Scriptfunktionen stehen im Meldungsprotokoll und in den Statusvariablen.
 
 **1.0 Build 3:** Die Liste der Variablen darf leer sein.
 

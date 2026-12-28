@@ -243,6 +243,21 @@ IPS_DeleteVariable($a); $m->timers['Run'] = 1; run($m); check(true, 'deleted sou
 same(5, $m->TranslateText('Tag', 'it', '')['Status'], 'unknown language'); $handler = fail(500); same(3, $m->TranslateText('Neu', 'fr', '')['Status'], 'service error');
 $handler = static fn() => ['code' => 200, 'json' => [], 'error' => '']; same(0, $m->TestConnection()['Status'], 'test Claude'); $m->properties['Provider'] = 'deepl'; same(0, $m->TestConnection()['Status'], 'test DeepL');
 
+// --- Script functions: all languages, log and status
+[$m] = setup([]); $r = $m->TranslateTextAll("Regen ab 15:00 Uhr\nSturm", 'Wetter');
+same([0, ['fr' => "[French] Regen ab 15:00 Uhr\n[French] Sturm", 'en' => "[English] Regen ab 15:00 Uhr\n[English] Sturm"]], [$r['Status'], $r['Texts']], 'all languages');
+same([1, 'Wetter'], [count($calls), claudeInput($calls[0]['body'])[0]['context']], 'one request with context'); same(1, count($m->log), 'usage logged'); check($m->values['LastRun'] > 0, 'last translation');
+$r = $m->TranslateTextAll("Regen ab 9:30 Uhr", 'Wetter'); same(['[French] Regen ab 9:30 Uhr', 1, 1], [$r['Texts']['fr'], count($calls), count($m->log)], 'archive hit without request and log');
+same(['fr' => '', 'en' => ''], $m->TranslateTextAll(' ', '')['Texts'], 'empty text');
+$handler = static fn() => claude('{"translations":[{"id":0,"text":"Neige"}]}'); $r = $m->TranslateTextAll('Schnee', ''); same([4, ['fr' => 'Neige']], [$r['Status'], $r['Texts']], 'partial answer'); check($r['Message'] !== '' && $m->values['LastError'] === $r['Message'], 'error shown');
+$handler = fail(529); $r = $m->TranslateTextAll('Hagel', ''); same([3, []], [$r['Status'], $r['Texts']], 'service error'); same(3, count($m->log), 'error logged'); same(0, $m->timers['Retry'], 'no retry');
+$handler = 'service'; $m->TranslateText('Hagel', 'fr', ''); same(['', 4], [$m->values['LastError'], count($m->log)], 'TranslateText logs and clears the error');
+$media[IPS_GetObjectIDByIdent('Archive', $m->InstanceID)] = 'x'; same(6, $m->TranslateTextAll('Hagel', '')['Status'], 'damaged archive');
+[$m] = setup([]); $locks['TEXTR_Data_' . $m->InstanceID] = true; same(2, $m->TranslateTextAll('x', '')['Status'], 'lock timeout'); $m->properties['ClaudeKey'] = ''; same(1, $m->TranslateTextAll('x', '')['Status'], 'no key');
+[$m, $a] = setup(['Hallo']); $handler = fail(401); $m->TranslateTextAll('x', ''); same(204, $m->status, 'rejected key is shown'); run($m); same(1, count($calls), 'variables are paused');
+$handler = 'service'; $m->timers['Run'] = 0; $m->TranslateTextAll('x', ''); same([IS_ACTIVE, 1000], [$m->status, $m->timers['Run']], 'accepted key resumes the variables'); run($m); same('[French] Hallo', child($a, 'fr'), 'caught up');
+[$m] = setup([], ['Provider' => 'deepl']); $r = $m->TranslateTextAll('Tag', ''); same([['fr' => '[FR] Tag', 'en' => '[EN-GB] Tag'], 2, 1], [$r['Texts'], count($calls), count($m->log)], 'DeepL: one request per language, one log entry');
+
 // --- Numbers as variable values: rules
 $P = static fn(string $t): string => (new TextPattern($t))->Pattern;
 same('ab ⟦1:⟧ Uhr um ⟦2⟧ °C.', $P('ab 15:00 Uhr um 28 °C.'), 'time and temperature');

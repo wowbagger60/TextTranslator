@@ -252,36 +252,23 @@ class TextTranslator extends IPSModuleStrict
             return $this->Result(self::ST_ARGUMENT, sprintf($this->Translate('Unknown target language %s.'), $Target), ['Text' => '']);
         }
         $Config['targets'] = [$Code];
-        $Job = $this->Job($Config, 0, $Text, $Context);
-        $Job = $this->WithDataLock(function () use ($Config, $Job): ?array {
-            $Archive = $this->ReadArchive();
-            $Touched = false;
-            return $Archive === null ? null : $this->Resolve($Config, $Job, $Archive, $Touched);
-        });
-        if ($Job === null) {
-            return $this->Result(self::ST_ARCHIVE, $this->Translate('The archive cannot be read.'), ['Text' => '']);
+        [$Status, $Message, $Texts] = $this->TranslateJob($Config, $Text, $Context);
+        return $this->Result($Status, $Message, ['Text' => $Texts[$Code] ?? '']);
+    }
+
+    /**
+     * Translates a single text into all configured languages, with Claude in one
+     * request. Result: Status, Message, Texts (language code => translation;
+     * languages that failed are missing).
+     */
+    public function TranslateTextAll(string $Text, string $Context): array
+    {
+        [$Config, , $Error] = $this->LoadConfig(false);
+        if ($Config === null) {
+            return $this->Result(self::ST_CONFIG, $Error, ['Texts' => []]);
         }
-        if (count($Job['missing']) > 0) {
-            $Items = $this->Items([$Job]);
-            $Answer = $this->Service($Config)->Translate($Items);
-            $Job = $this->WithDataLock(function () use ($Config, $Job, $Items, $Answer): array {
-                $Archive = $this->ReadArchive();
-                $Known = $Archive ?? [];
-                $this->Store($Known, $Items, $Answer['texts']);
-                if ($Archive !== null) {
-                    $this->WriteArchive($Known);
-                }
-                $Touched = false;
-                return $this->Resolve($Config, $Job, $Known, $Touched);
-            });
-            if ($Job === null) {
-                return $this->Result(self::ST_BUSY, $this->Translate('A translation is already running.'), ['Text' => '']);
-            }
-            if (!isset($Job['texts'][$Code])) {
-                return $this->Result(self::ST_SERVICE, $this->Errors($Answer['errors']), ['Text' => '']);
-            }
-        }
-        return $this->Result(self::ST_OK, '', ['Text' => $Job['texts'][$Code]]);
+        [$Status, $Message, $Texts] = $this->TranslateJob($Config, $Text, $Context);
+        return $this->Result($Status, $Message, ['Texts' => $Texts]);
     }
 
     /** Checks the API key of the selected service. Result: Status, Message. */
@@ -490,13 +477,7 @@ class TextTranslator extends IPSModuleStrict
                 $this->SetValue('LastRun', time());
             }
             $this->SetValue('LastError', $Error);
-            if ($Requested > 0 || $Error !== '') {
-                // Claude counts tokens (input, output), DeepL characters (input only).
-                $Text = $Config['provider'] === 'deepl'
-                    ? sprintf($this->Translate('%d translations requested, %d characters.'), $Requested, $Answer['usage'][0])
-                    : sprintf($this->Translate('%d translations requested, %d input / %d output tokens.'), $Requested, $Answer['usage'][0], $Answer['usage'][1]);
-                $this->LogMessage($Text . ($Error !== '' ? ' ' . $Error : ''), $Error !== '' ? KL_WARNING : KL_MESSAGE);
-            }
+            $this->LogRequests($Config, $Answer, $Error);
             if ($Changed) {
                 $this->Schedule();
             }
@@ -508,6 +489,89 @@ class TextTranslator extends IPSModuleStrict
         } finally {
             IPS_SemaphoreLeave($Lock);
         }
+    }
+
+    /** Translates a text of a script function into $Config['targets']. Result: [status, message, texts by language]. */
+    private function TranslateJob(array $Config, string $Text, string $Context): array
+    {
+        if (trim($Text) === '') {
+            return [self::ST_OK, '', array_fill_keys($Config['targets'], '')];
+        }
+        $Job = $this->Job($Config, 0, $Text, $Context);
+        $Job = $this->WithDataLock(function () use ($Config, $Job): array|false {
+            $Archive = $this->ReadArchive();
+            if ($Archive === null) {
+                return false;
+            }
+            $Touched = false;
+            $Job = $this->Resolve($Config, $Job, $Archive, $Touched);
+            if ($Touched) {
+                $this->WriteArchive($Archive);
+            }
+            return $Job;
+        });
+        if ($Job === null) {
+            return [self::ST_BUSY, $this->Translate('A translation is already running.'), []];
+        }
+        if ($Job === false) {
+            return [self::ST_ARCHIVE, $this->Translate('The archive cannot be read.'), []];
+        }
+        if (count($Job['missing']) === 0) {
+            return [self::ST_OK, '', $Job['texts']];
+        }
+
+        $Items = $this->Items([$Job]);
+        $Answer = $this->Service($Config)->Translate($Items);
+        $Error = $this->Errors($Answer['errors']);
+        $this->SetAuthFailed($Answer['auth']);
+        if (count($Answer['texts']) > 0) {
+            $this->SetValue('LastRun', time());
+        }
+        $this->SetValue('LastError', $Error);
+        $this->LogRequests($Config, $Answer, $Error);
+
+        $Job = $this->WithDataLock(function () use ($Config, $Job, $Items, $Answer): array {
+            $Archive = $this->ReadArchive();
+            $Known = $Archive ?? [];
+            $this->Store($Known, $Items, $Answer['texts']);
+            if ($Archive !== null) {
+                $this->WriteArchive($Known);
+            }
+            $Touched = false;
+            return $this->Resolve($Config, $Job, $Known, $Touched);
+        });
+        if ($Job === null) {
+            return [self::ST_BUSY, $this->Translate('A translation is already running.'), []];
+        }
+        $Status = count($Job['missing']) === 0 ? self::ST_OK : (count($Job['texts']) > 0 ? self::ST_PARTIAL : self::ST_SERVICE);
+        return [$Status, $Error, $Job['texts']];
+    }
+
+    /** After a request of a script function: a rejected key pauses the variables, an accepted one resumes them. */
+    private function SetAuthFailed(bool $Failed): void
+    {
+        $Before = $this->ReadAttributeBoolean('AuthFailed');
+        $this->WriteAttributeBoolean('AuthFailed', $Failed);
+        if ($Failed && $this->GetStatus() === IS_ACTIVE) {
+            $this->SetStatus(self::STATUS_AUTH);
+        } elseif (!$Failed && $Before && $this->GetStatus() === self::STATUS_AUTH) {
+            $this->SetStatus(IS_ACTIVE);
+            $this->Schedule();
+        }
+    }
+
+    /** Writes usage and errors of the requests to the message log. */
+    private function LogRequests(array $Config, array $Answer, string $Error): void
+    {
+        $Requested = count($Answer['texts']);
+        if ($Requested === 0 && $Error === '') {
+            return;
+        }
+        // Claude counts tokens (input, output), DeepL characters (input only).
+        $Text = $Config['provider'] === 'deepl'
+            ? sprintf($this->Translate('%d translations requested, %d characters.'), $Requested, $Answer['usage'][0])
+            : sprintf($this->Translate('%d translations requested, %d input / %d output tokens.'), $Requested, $Answer['usage'][0], $Answer['usage'][1]);
+        $this->LogMessage($Text . ($Error !== '' ? ' ' . $Error : ''), $Error !== '' ? KL_WARNING : KL_MESSAGE);
     }
 
     private function SourceJob(array $Config, int $Source): array
