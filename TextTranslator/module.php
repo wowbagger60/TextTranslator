@@ -178,15 +178,7 @@ class TextTranslator extends IPSModuleStrict
     {
         $Form = json_decode((string)file_get_contents(__DIR__ . '/form.json'), true);
 
-        // The source language is chosen from the configured languages.
-        $Options = [];
-        foreach ($this->ReadList('Languages') as $Language) {
-            $Code = trim((string)($Language['Code'] ?? ''));
-            $Options[] = ['caption' => $Code . ' – ' . ($Language['Name'] ?? ''), 'value' => $Code];
-        }
-        if (!in_array($this->ReadPropertyString('SourceLanguage'), array_column($Options, 'value'), true)) {
-            $Options[] = ['caption' => '–', 'value' => $this->ReadPropertyString('SourceLanguage')];
-        }
+        $Options = $this->SourceOptions($this->ReadList('Languages'), $this->ReadPropertyString('SourceLanguage'));
         foreach ($Form['elements'] as &$Element) {
             if (($Element['name'] ?? '') === 'SourceLanguage') {
                 $Element['options'] = $Options;
@@ -210,6 +202,12 @@ class TextTranslator extends IPSModuleStrict
                 if ($this->Run(false)['Status'] === self::ST_BUSY) {
                     $this->Schedule();
                 }
+                break;
+            case 'UpdateSourceOptions':
+                // The list of languages was edited in the open form, but not applied yet.
+                $Form = json_decode((string)$Value, true);
+                $Options = $this->SourceOptions((array)($Form['Languages'] ?? []), (string)($Form['Source'] ?? ''));
+                $this->UpdateFormField('SourceLanguage', 'options', (string)json_encode($Options));
                 break;
             default:
                 throw new Exception('Invalid Ident: ' . $Ident);
@@ -928,6 +926,22 @@ class TextTranslator extends IPSModuleStrict
             return [null, self::STATUS_NO_KEY, $this->Translate('No API key entered.')];
         }
         return [$Config, IS_ACTIVE, implode(' ', $Warnings)];
+    }
+
+    /** Options for the source language: the languages of the list, and the selected one even if it is missing there. */
+    private function SourceOptions(array $Languages, string $Selected): array
+    {
+        $Options = [];
+        foreach ($Languages as $Language) {
+            $Code = trim((string)($Language['Code'] ?? ''));
+            if ($Code !== '') {
+                $Options[] = ['caption' => $Code . ' – ' . ($Language['Name'] ?? ''), 'value' => $Code];
+            }
+        }
+        if (!in_array($Selected, array_column($Options, 'value'), true)) {
+            $Options[] = ['caption' => '–', 'value' => $Selected];
+        }
+        return $Options;
     }
 
     /** Languages by code: name for Claude, code for DeepL. */

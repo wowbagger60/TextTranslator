@@ -89,6 +89,8 @@ class IPSModuleStrict {
     protected function GetStatus(): int { return $this->status; }
     protected function SetValue(string $n, mixed $v): void { $this->values[$n] = $v; }
     protected function GetValue(string $n): mixed { return $this->values[$n]; }
+    public array $fields = [];
+    protected function UpdateFormField(string $f, string $p, mixed $v): void { $this->fields[$f][$p] = $v; }
     protected function SendDebug(string $a, string $b, int $c): void {}
     protected function LogMessage(string $m, int $t): void { $this->log[] = $m; }
     protected function Translate(string $t): string {
@@ -238,6 +240,15 @@ IPS_DeleteVariable($a); $m->timers['Run'] = 1; run($m); check(true, 'deleted sou
 [$m, $a] = setup(['x']); obj('var', $a, 'fr', 7, 1); run($m); check(str_contains($m->values['LastError'], 'cannot be created'), 'ident used by another type');
 [$m, $a] = setup(['x']); $failParent = true; $count = count($O); run($m); same($count, count($O), 'no orphan when the parent cannot be set');
 
+// --- Form: the source language follows the edited list before it is applied
+[$m] = setup([]); $list = array_values(array_filter($form = json_decode($m->GetConfigurationForm(), true)['elements'], static fn($x) => ($x['name'] ?? '') === 'Languages'))[0];
+function IPS_RequestAction(int $id, string $ident, mixed $value): void { foreach ($GLOBALS['modules'] as $x) { if ($x->InstanceID === $id) { $x->RequestAction($ident, $value); } } }
+foreach (['onAdd', 'onEdit', 'onDelete'] as $event) {
+    $m->fields = []; (static function (int $id, array $Languages, string $SourceLanguage, string $code): void { eval($code); })($m->InstanceID, [['Code' => 'de', 'Name' => 'German', 'DeepL' => ''], ['Code' => 'it', 'Name' => 'Italian', 'DeepL' => ''], ['Code' => '', 'Name' => '', 'DeepL' => '']], 'de', $list[$event]);
+    same([['caption' => 'de – German', 'value' => 'de'], ['caption' => 'it – Italian', 'value' => 'it']], json_decode($m->fields['SourceLanguage']['options'] ?? '', true), "$event updates the options");
+}
+$m->RequestAction('UpdateSourceOptions', json_encode(['Languages' => [['Code' => 'it', 'Name' => 'Italian']], 'Source' => 'de'])); same(['it', 'de'], array_column(json_decode($m->fields['SourceLanguage']['options'], true), 'value'), 'deleted source language stays selected');
+
 // --- Script functions
 [$m, $a] = setup(['x']); same('[French] Tag', $m->TranslateText('Tag', 'FR', '')['Text'], 'single text'); $m->TranslateText('Tag', 'fr', ''); same(1, count($calls), 'single text from the archive');
 same(5, $m->TranslateText('Tag', 'it', '')['Status'], 'unknown language'); $handler = fail(500); same(3, $m->TranslateText('Neu', 'fr', '')['Status'], 'service error');
@@ -308,7 +319,12 @@ $de = json_decode(file_get_contents(__DIR__ . '/../TextTranslator/locale.json'),
 $src = file_get_contents(__DIR__ . '/../TextTranslator/module.php'); preg_match_all("/this->Translate\('((?:[^'\\\\]|\\\\.)*)'\)/", $src, $x); $need = $x[1];
 $svc = file_get_contents(__DIR__ . '/../libs/TranslationService.php'); preg_match_all("/\[\s*'([A-Z][^':]* [^']*)'/", $svc, $x); $need = array_merge($need, $x[1]);
 $form = json_decode(file_get_contents(__DIR__ . '/../TextTranslator/form.json'), true); array_walk_recursive($form, static function ($v, $k) use (&$need) { if (in_array($k, ['caption', 'confirm'], true)) { $need[] = $v; } });
-$same = ['Claude (Anthropic)', 'DeepL', 'Claude', 'Claude Sonnet 5.6'];
-same([], array_values(array_diff(array_unique($need), array_keys($de), $same)), 'missing in locale.json'); same([], array_values(array_diff(array_keys($de), $need)), 'unused in locale.json');
+same([], array_values(array_diff(array_unique($need), array_keys($de))), 'missing in locale.json'); same([], array_values(array_diff(array_keys($de), $need)), 'unused in locale.json');
+
+$all = json_decode(file_get_contents(__DIR__ . '/../TextTranslator/locale.json'), true)['translations']; same(['en', 'de', 'fr', 'pt'], array_keys($all), 'languages'); same(array_keys($all['en']), array_values($all['en']), 'English maps to itself');
+foreach ($all as $code => $texts) {
+    same(array_keys($de), array_keys($texts), "same keys: $code");
+    foreach ($texts as $key => $text) { preg_match_all('/%[sd]/', $key, $x); preg_match_all('/%[sd]/', $text, $y); if ($x !== $y || trim($text) === '') { check(false, "placeholders $code: $key"); } }
+}
 
 echo "$checks checks, $failed failed\n"; exit($failed > 0 ? 1 : 0);

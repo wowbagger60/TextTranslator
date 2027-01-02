@@ -1,6 +1,6 @@
 # TextTranslator
 
-[English](README.md) | Deutsch
+[English](README.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt.md)
 
 TextTranslator übersetzt den Inhalt von String-Variablen in mehrere Sprachen,
 sobald er sich ändert. Die Übersetzung macht Claude von Anthropic oder DeepL.
@@ -179,6 +179,8 @@ API-Schlüssel und Archiv stehen im Klartext in der Symcon-Installation und in
 deren Backups.
 
 ## 10. Änderungen
+
+**1.0 Build 5:** Neue Sprachen stehen sofort als Quellsprache zur Auswahl. Oberfläche und Dokumentation auf Französisch und brasilianischem Portugiesisch.
 
 **1.0 Build 4:** Neue Funktion `TEXTR_TranslateTextAll`. Anfragen der Scriptfunktionen stehen im Meldungsprotokoll und in den Statusvariablen.
 

@@ -1,6 +1,6 @@
 # TextTranslator
 
-Deutsch | [English](README.md)
+[English](README.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt.md)
 
 IP-Symcon-Bibliothek von Ueli Schweizer / Cassanis Automation.
 
